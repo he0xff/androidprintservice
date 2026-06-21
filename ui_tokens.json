@@ -1,0 +1,91 @@
+{
+  "canvas": {
+    "designDp": {
+      "width": 412,
+      "height": 915
+    },
+    "exportPx": {
+      "width": 1080,
+      "height": 2400
+    }
+  },
+  "colors": {
+    "primary": "#315FCE",
+    "primary_dark": "#244CAA",
+    "primary_soft": "#EEF3FF",
+    "white": "#FFFFFF",
+    "bg": "#F5F7FA",
+    "surface": "#FFFFFF",
+    "surface_alt": "#F9FAFC",
+    "text": "#171A1F",
+    "muted": "#66707D",
+    "line": "#E2E6EC",
+    "success": "#16865B",
+    "success_soft": "#EAF8F1",
+    "warning": "#A65A00",
+    "warning_soft": "#FFF3E4",
+    "danger": "#BA1A1A",
+    "danger_soft": "#FFEDEA",
+    "neutral": "#7A838F"
+  },
+  "typography": {
+    "fontFamily": "Noto Sans CJK / Android system sans",
+    "titleSp": 20,
+    "bodySp": 14,
+    "captionSp": 12,
+    "buttonSp": 15
+  },
+  "spacingDp": [
+    4,
+    8,
+    12,
+    16,
+    20,
+    24,
+    32
+  ],
+  "radiiDp": {
+    "button": 15,
+    "card": 20,
+    "bottomSheetTop": 28,
+    "statusIcon": 14
+  },
+  "screens": [
+    {
+      "id": "01_home_empty",
+      "file": "01_home_empty.png"
+    },
+    {
+      "id": "02_file_selected",
+      "file": "02_file_selected.png"
+    },
+    {
+      "id": "03_driver_select",
+      "file": "03_driver_select.png"
+    },
+    {
+      "id": "04_usb_connect",
+      "file": "04_usb_connect.png"
+    },
+    {
+      "id": "05_usb_permission_system",
+      "file": "05_usb_permission_system.png"
+    },
+    {
+      "id": "06_printing",
+      "file": "06_printing.png"
+    },
+    {
+      "id": "07_success",
+      "file": "07_success.png"
+    },
+    {
+      "id": "08_usb_error",
+      "file": "08_usb_error.png"
+    },
+    {
+      "id": "09_word_route",
+      "file": "09_word_route.png"
+    }
+  ]
+}

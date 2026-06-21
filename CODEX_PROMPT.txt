@@ -1,0 +1,13 @@
+请根据附件中的 00_ui_flow_overview.png、01～09 单屏 PNG、CODEX_UI_HANDOFF.md 和 ui_tokens.json，实现 Android App 的 UI 骨架。
+
+技术要求：
+- Kotlin、Jetpack Compose、Material 3、单 Activity。
+- 使用 ViewModel + StateFlow + 单向数据流。
+- 界面尺寸自适应，不要硬编码 1080×2400 像素；图片按 412×915 dp 设计。
+- 先实现可运行的 UI 状态机和假数据，不实现真正的 brlaser/USB 编码。
+- 文件选择使用 ACTION_OPEN_DOCUMENT。
+- USB 权限必须调用 UsbManager.requestPermission，不能自绘仿冒系统授权框。
+- Brother DCP-7080 是内置兼容配置，不启动外部 Brother 应用。
+- DOC/DOCX 使用 WORD_ROUTE 流程；PDF 和图片进入直接打印流程。
+- 组件拆分、命名和状态模型以 CODEX_UI_HANDOFF.md 为准。
+- 请给出完整可编译项目结构、关键源码和 README。

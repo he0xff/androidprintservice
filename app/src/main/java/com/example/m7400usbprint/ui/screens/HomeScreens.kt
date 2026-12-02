@@ -33,6 +33,8 @@ import com.example.m7400usbprint.ui.theme.AppColors
 @Composable
 fun HomeEmptyScreen(
     onPickFile: () -> Unit,
+    onAuthorizePrinter: () -> Unit,
+    onOpenPrintSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -51,6 +53,8 @@ fun HomeEmptyScreen(
         ) {
             StatusCard()
             FilePickerCard(onPickFile = onPickFile)
+            PrimaryButton(text = "授权 USB 打印机", onClick = onAuthorizePrinter, modifier = Modifier.fillMaxWidth())
+            PrimaryButton(text = "打开系统打印设置", onClick = onOpenPrintSettings, modifier = Modifier.fillMaxWidth())
         }
         PrimaryButton(
             text = "选择文件后打印",
@@ -117,6 +121,8 @@ fun WordRouteScreen(
     file: SelectedFile,
     onPickFile: () -> Unit,
     onOpenExternal: (SelectedFile) -> Unit,
+    onAuthorizePrinter: () -> Unit,
+    onOpenPrintSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -147,9 +153,19 @@ fun WordRouteScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(text = "使用文档应用继续", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "打开文档后选择“打印”，再在 Android 打印页面中选择“M7400 USB 打印”。",
+                        text = "先授权 USB 打印机，并在系统打印设置中启用 M7400 USB 打印。然后在 WPS 中打开文档并选择打印机。",
                         color = AppColors.Muted,
                         style = MaterialTheme.typography.bodyMedium,
+                    )
+                    PrimaryButton(
+                        text = "授权 USB 打印机",
+                        onClick = onAuthorizePrinter,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    PrimaryButton(
+                        text = "打开系统打印设置",
+                        onClick = onOpenPrintSettings,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     PrimaryButton(
                         text = "使用 WPS / Word 打开",

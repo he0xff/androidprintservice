@@ -19,6 +19,8 @@ fun M7400PrintApp(
     uiState: M7400UiState,
     onPickFile: () -> Unit,
     onOpenExternal: (SelectedFile) -> Unit,
+    onAuthorizePrinter: () -> Unit,
+    onOpenPrintSettings: () -> Unit,
     onShowDriverSheet: () -> Unit,
     onDismissDriverSheet: () -> Unit,
     onConfirmDriver: (driverId: String, remember: Boolean) -> Unit,
@@ -33,7 +35,7 @@ fun M7400PrintApp(
 ) {
     M7400Theme {
         when (val screen = uiState.screen) {
-            PrintUiState.HomeEmpty -> HomeEmptyScreen(onPickFile = onPickFile)
+            PrintUiState.HomeEmpty -> HomeEmptyScreen(onPickFile = onPickFile, onAuthorizePrinter = onAuthorizePrinter, onOpenPrintSettings = onOpenPrintSettings)
             is PrintUiState.FileSelected -> FileSelectedScreen(
                 file = screen.file,
                 settings = screen.settings,
@@ -46,6 +48,8 @@ fun M7400PrintApp(
                 file = screen.file,
                 onPickFile = onPickFile,
                 onOpenExternal = onOpenExternal,
+                onAuthorizePrinter = onAuthorizePrinter,
+                onOpenPrintSettings = onOpenPrintSettings,
             )
             is PrintUiState.WaitingForUsb -> FileSelectedScreen(
                 file = screen.job.file,

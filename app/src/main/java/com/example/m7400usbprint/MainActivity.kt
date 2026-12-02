@@ -12,6 +12,7 @@ import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -45,6 +46,15 @@ class MainActivity : ComponentActivity() {
 
     private val usbPermissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == ACTION_USB_SETUP_PERMISSION) {
+                val message = if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
+                    "USB 打印机授权成功，可在 WPS 中打印"
+                } else {
+                    "USB 打印机未授权，请重试并选择允许"
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                return
+            }
             if (intent.action != ACTION_USB_PERMISSION) return
             val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
             val device = intent.usbDeviceExtra()
@@ -65,6 +75,11 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState,
                 onPickFile = { openDocumentLauncher.launch(SUPPORTED_MIME_TYPES) },
                 onOpenExternal = ::openFileInDocumentApp,
+                onAuthorizePrinter = ::requestUsbSetupPermission,
+                onOpenPrintSettings = {
+                    runCatching { startActivity(Intent(Settings.ACTION_PRINT_SETTINGS)) }
+                        .onFailure { Toast.makeText(this, "无法打开系统打印设置，请在手机设置中搜索打印", Toast.LENGTH_LONG).show() }
+                },
                 onShowDriverSheet = viewModel::onShowDriverSheet,
                 onDismissDriverSheet = viewModel::onDismissDriverSheet,
                 onConfirmDriver = viewModel::onConfirmDriver,
@@ -134,6 +149,24 @@ class MainActivity : ComponentActivity() {
         usbManager.requestPermission(printer, permissionIntent)
     }
 
+    private fun requestUsbSetupPermission() {
+        val usbManager = getSystemService(UsbManager::class.java)
+        val printer = usbManager.deviceList.values.firstOrNull { it.isPrinterClassDevice() }
+        if (printer == null) {
+            Toast.makeText(this, "未找到 USB 打印机，请检查 OTG 连接", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (usbManager.hasPermission(printer)) {
+            Toast.makeText(this, "USB 打印机已授权，可在 WPS 中打印", Toast.LENGTH_LONG).show()
+            return
+        }
+        val permissionIntent = PendingIntent.getBroadcast(
+            this, 1, Intent(ACTION_USB_SETUP_PERMISSION).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        usbManager.requestPermission(printer, permissionIntent)
+    }
+
     @Suppress("DEPRECATION")
     private fun Intent.usbDeviceExtra(): UsbDevice? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -152,7 +185,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun registerUsbPermissionReceiver() {
-        val filter = IntentFilter(ACTION_USB_PERMISSION)
+        val filter = IntentFilter(ACTION_USB_PERMISSION).apply { addAction(ACTION_USB_SETUP_PERMISSION) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(usbPermissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -162,6 +195,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val ACTION_USB_PERMISSION = "com.example.m7400usbprint.USB_PERMISSION"
+        private const val ACTION_USB_SETUP_PERMISSION = "com.example.m7400usbprint.USB_SETUP_PERMISSION"
         private val SUPPORTED_MIME_TYPES = arrayOf(
             "application/pdf",
             "image/jpeg",

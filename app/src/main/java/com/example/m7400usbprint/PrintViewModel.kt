@@ -225,7 +225,7 @@ class PrintViewModel(
             it.copy(
                 screen = PrintUiState.Error(
                     code = PrintErrorCode.USB_DISCONNECTED,
-                    message = "第 4 页发送过程中检测到连接中断。请重新连接 USB OTG 数据线后重试。",
+                    message = "打印过程中检测到连接中断。请重新连接 USB OTG 数据线后重试。",
                 ),
                 showUsbSheet = false,
                 usbNotice = null,
@@ -253,7 +253,9 @@ class PrintViewModel(
         }
         activePrintJob = viewModelScope.launch {
             try {
+                var sentPages = 0
                 printRepository.submit(job, usbDeviceName).collect { progress ->
+                    sentPages = progress.currentPage
                     _uiState.update {
                         it.copy(screen = PrintUiState.Printing(progress))
                     }
@@ -263,7 +265,7 @@ class PrintViewModel(
                         screen = PrintUiState.Success(
                             PrintSummary(
                                 fileName = job.file.name,
-                                pages = 1,
+                                pages = sentPages,
                                 driverName = "Brother DCP-7030 兼容 USB 光栅测试",
                             ),
                         ),

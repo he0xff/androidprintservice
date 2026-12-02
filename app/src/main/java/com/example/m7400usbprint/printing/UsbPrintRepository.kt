@@ -28,13 +28,20 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+private val usbPrintMutex = Mutex()
 
 class UsbPrintRepository(
     context: Context,
 ) : PrintRepository {
     private val appContext = context.applicationContext
 
-    override fun submit(job: PendingPrintJob, usbDeviceName: String?): Flow<PrintProgress> = flow {
+    override fun submit(job: PendingPrintJob, usbDeviceName: String?): Flow<PrintProgress> =
+        submitPages(job, usbDeviceName, null)
+
+    fun submitPages(job: PendingPrintJob, usbDeviceName: String?, ranges: List<IntRange>?): Flow<PrintProgress> = flow {
         emit(
             PrintProgress(
                 currentPage = 0,
@@ -72,25 +79,24 @@ class UsbPrintRepository(
         val outEndpoint = printerInterface.findBulkOutEndpoint()
             ?: throw PrintJobException(PrintErrorCode.NO_USB_PRINTER, "已连接设备没有 USB bulk OUT 端点。")
 
+        val builder = BrotherLaserRasterJobBuilder(appContext)
+        val pageCount = builder.pageCount(job)
+        val pages = (0 until pageCount).filter { index -> ranges == null || ranges.any { index in it } }
+        if (pages.isEmpty()) {
+            throw PrintJobException(PrintErrorCode.PRINT_FAILED, "没有可打印的选定页面。")
+        }
+        val copies = job.settings.copies.coerceIn(1, 99)
+        val totalPages = pages.size * copies
         emit(
             PrintProgress(
                 currentPage = 0,
-                totalPages = 1,
-                percent = 15,
-                stage = "正在渲染打印页面",
-            ),
-        )
-
-        val payload = BrotherLaserRasterJobBuilder(appContext).build(job)
-        emit(
-            PrintProgress(
-                currentPage = 0,
-                totalPages = 1,
-                percent = 35,
+                totalPages = totalPages,
+                percent = 5,
                 stage = "正在打开 USB 通道",
             ),
         )
 
+        usbPrintMutex.withLock {
         val connection = usbManager.openDevice(device)
             ?: throw PrintJobException(PrintErrorCode.USB_DISCONNECTED, "无法打开 USB 打印机，请重新插拔 OTG 线。")
         try {
@@ -98,16 +104,27 @@ class UsbPrintRepository(
                 throw PrintJobException(PrintErrorCode.USB_DISCONNECTED, "无法占用打印机 USB 接口。")
             }
             try {
-                writePayload(connection, outEndpoint, payload) { sent, total ->
-                    val percent = (35 + sent * 60 / total).coerceIn(35, 96)
-                    emit(
-                        PrintProgress(
-                            currentPage = if (sent >= total) 1 else 0,
-                            totalPages = 1,
-                            percent = percent,
-                            stage = "正在发送 ${sent / 1024} KB / ${total / 1024} KB",
-                        ),
-                    )
+                var completedPages = 0
+                for (copy in 0 until copies) {
+                    for (pageIndex in pages) {
+                        coroutineContext.ensureActive()
+                        val label = "第 ${copy + 1} 份，第 ${pageIndex + 1} / $pageCount 页"
+                        emit(PrintProgress(completedPages, totalPages, 5 + (completedPages.toLong() * 90 / totalPages).toInt(), "正在渲染$label"))
+                        val payload = builder.build(job, pageIndex)
+                        writePayload(connection, outEndpoint, payload) { sent, total ->
+                            val pageFraction = sent.toDouble() / total
+                            val percent = (5 + (completedPages + pageFraction) * 90 / totalPages).toInt().coerceIn(5, 95)
+                            emit(
+                                PrintProgress(
+                                    currentPage = completedPages,
+                                    totalPages = totalPages,
+                                    percent = percent,
+                                    stage = "正在发送$label：${sent / 1024} KB / ${total / 1024} KB",
+                                ),
+                            )
+                        }
+                        completedPages++
+                    }
                 }
             } finally {
                 connection.releaseInterface(printerInterface)
@@ -115,11 +132,12 @@ class UsbPrintRepository(
         } finally {
             connection.close()
         }
+        }
 
         emit(
             PrintProgress(
-                currentPage = 1,
-                totalPages = 1,
+                currentPage = totalPages,
+                totalPages = totalPages,
                 percent = 100,
                 stage = "数据已写入 USB 打印机",
             ),
@@ -209,14 +227,29 @@ class PrintJobException(
 private class BrotherLaserRasterJobBuilder(
     private val context: Context,
 ) {
-    fun build(job: PendingPrintJob): ByteArray {
-        val pageBitmap = renderFirstPage(job)
+    fun pageCount(job: PendingPrintJob): Int {
+        if (job.file.kind == FileKind.Image) return 1
+        if (job.file.kind != FileKind.Pdf) {
+            throw PrintJobException(PrintErrorCode.PRINT_FAILED, "当前测试版只支持 PDF 和图片打印。")
+        }
+        val descriptor = context.contentResolver.openFileDescriptor(Uri.parse(job.file.uri), "r")
+            ?: throw PrintJobException(PrintErrorCode.PRINT_FAILED, "无法读取 PDF 文件。")
+        return descriptor.use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                renderer.pageCount.takeIf { it > 0 }
+                    ?: throw PrintJobException(PrintErrorCode.PRINT_FAILED, "PDF 没有可打印页面。")
+            }
+        }
+    }
+
+    suspend fun build(job: PendingPrintJob, pageIndex: Int): ByteArray {
+        val pageBitmap = renderPage(job, pageIndex)
         return try {
             ByteArrayOutputStream().use { out ->
                 out.write(ByteArray(128))
                 out.writeAscii("\u001B%-12345X@PJL\n")
                 out.writeAscii("@PJL JOB NAME=\"${sanitizeJobName(job.file.name)}\"\n")
-                writePage(out, pageBitmap, job.settings.copies)
+                writePage(out, pageBitmap, 1)
                 out.writeAscii("\u001B%-12345X@PJL\n")
                 out.writeAscii("@PJL EOJ NAME=\"${sanitizeJobName(job.file.name)}\"\n")
                 out.writeAscii("\u001B%-12345X\n")
@@ -227,19 +260,19 @@ private class BrotherLaserRasterJobBuilder(
         }
     }
 
-    private fun renderFirstPage(job: PendingPrintJob): Bitmap {
+    private fun renderPage(job: PendingPrintJob, pageIndex: Int): Bitmap {
         val uri = Uri.parse(job.file.uri)
         return when (job.file.kind) {
-            FileKind.Pdf -> renderPdfFirstPage(uri)
+            FileKind.Pdf -> renderPdfPage(uri, pageIndex)
             FileKind.Image -> renderImage(uri)
             else -> throw PrintJobException(
                 PrintErrorCode.PRINT_FAILED,
-                "当前测试版只支持 PDF 首页和图片打印。",
+                "当前测试版只支持 PDF 和图片打印。",
             )
         }
     }
 
-    private fun renderPdfFirstPage(uri: Uri): Bitmap {
+    private fun renderPdfPage(uri: Uri, pageIndex: Int): Bitmap {
         val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
             ?: throw PrintJobException(PrintErrorCode.PRINT_FAILED, "无法读取 PDF 文件。")
         return descriptor.use { pfd ->
@@ -247,7 +280,7 @@ private class BrotherLaserRasterJobBuilder(
                 if (renderer.pageCount <= 0) {
                     throw PrintJobException(PrintErrorCode.PRINT_FAILED, "PDF 没有可打印页面。")
                 }
-                renderer.openPage(0).use { page ->
+                renderer.openPage(pageIndex).use { page ->
                     val bitmap = createBlankPageBitmap()
                     val target = fitRect(page.width, page.height, PAGE_WIDTH_PX, PAGE_HEIGHT_PX)
                     page.render(bitmap, target, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
@@ -289,7 +322,7 @@ private class BrotherLaserRasterJobBuilder(
         return Rect(left, top, left + width, top + height)
     }
 
-    private fun writePage(out: ByteArrayOutputStream, bitmap: Bitmap, copies: Int) {
+    private suspend fun writePage(out: ByteArrayOutputStream, bitmap: Bitmap, copies: Int) {
         out.writeAscii("\u001B%-12345X@PJL\n")
         out.writeAscii("@PJL SET RAS1200MODE = FALSE\n")
         out.writeAscii("@PJL SET RESOLUTION = $DPI\n")
@@ -309,6 +342,7 @@ private class BrotherLaserRasterJobBuilder(
         val block = RasterBlock()
         for (y in 0 until PAGE_HEIGHT_PX) {
             if (y > 0 && y % RASTER_BAND_LINES == 0) {
+                coroutineContext.ensureActive()
                 block.flush(out)
                 encoder.reset()
             }
